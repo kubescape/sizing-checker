@@ -6,12 +6,15 @@ import (
 	"strings"
 )
 
+// defaultResourceAllocations are the defaults of the kubescape-operator Helm chart.
+// A recommendation above them is written to the values file, so a default that is lower
+// here than in the chart can reduce the resources of a component.
 var defaultResourceAllocations = map[string]map[string]string{
 	"nodeAgent": {
 		"cpuReq": "100m",
 		"cpuLim": "500m",
 		"memReq": "180Mi",
-		"memLim": "700Mi",
+		"memLim": "1400Mi",
 	},
 	"storage": {
 		"memReq": "400Mi",

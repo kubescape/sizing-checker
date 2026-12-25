@@ -3,7 +3,6 @@ package common
 import (
 	"fmt"
 	"html/template"
-	"sort"
 	"strings"
 	"time"
 
@@ -190,66 +189,32 @@ func collectOverrides(d *ReportData) map[string]string {
 	return overrides
 }
 
+// convertOverridesToYAML merges the dotted override keys into one tree, so every
+// parent key, such as "resources", is written once.
 func convertOverridesToYAML(overrides map[string]string) string {
-	// 1. Group by top-level prefix (everything up to the first ".").
-	grouped := make(map[string]map[string]string)
+	root := map[string]any{}
 	for fullKey, value := range overrides {
-		parts := strings.SplitN(fullKey, ".", 2)
-		topLevel := parts[0]
-		subKey := ""
-		if len(parts) > 1 {
-			subKey = parts[1]
-		}
-
-		if _, exists := grouped[topLevel]; !exists {
-			grouped[topLevel] = make(map[string]string)
-		}
-		grouped[topLevel][subKey] = value
-	}
-
-	// 2. Sort top-level keys for consistent output.
-	var topKeys []string
-	for k := range grouped {
-		topKeys = append(topKeys, k)
-	}
-	sort.Strings(topKeys)
-
-	// 3. Build YAML for each top-level group.
-	var sb strings.Builder
-	for _, topKey := range topKeys {
-		sb.WriteString(fmt.Sprintf("%s:\n", topKey))
-
-		subMap := grouped[topKey]
-		var subKeys []string
-		for k := range subMap {
-			subKeys = append(subKeys, k)
-		}
-		sort.Strings(subKeys)
-
-		for _, subKey := range subKeys {
-			val := subMap[subKey]
-			if subKey == "" {
-				// If there's no subKey, just put the value at this level (unlikely in typical usage).
-				sb.WriteString(fmt.Sprintf("  %s\n", val))
-			} else {
-				// Recursively build nested structure.
-				buildNestedYAML(&sb, "  ", subKey, val)
+		parts := strings.Split(fullKey, ".")
+		node := root
+		for _, part := range parts[:len(parts)-1] {
+			child, ok := node[part].(map[string]any)
+			if !ok {
+				child = map[string]any{}
+				node[part] = child
 			}
+			node = child
 		}
+		node[parts[len(parts)-1]] = value
 	}
 
+	// The encoder sorts the keys of a map, so the output is stable.
+	var sb strings.Builder
+	enc := yaml.NewEncoder(&sb)
+	enc.SetIndent(2)
+	if err := enc.Encode(root); err != nil {
+		return fmt.Sprintf("# error building recommended values: %v\n", err)
+	}
 	return sb.String()
-}
-
-func buildNestedYAML(sb *strings.Builder, indent, subKey, value string) {
-	parts := strings.SplitN(subKey, ".", 2)
-	if len(parts) == 1 {
-		sb.WriteString(fmt.Sprintf("%s%s: %s\n", indent, parts[0], value))
-		return
-	}
-
-	sb.WriteString(fmt.Sprintf("%s%s:\n", indent, parts[0]))
-	buildNestedYAML(sb, indent+"  ", parts[1], value)
 }
 
 func summarizeMap(counts map[string]int, totalCount int) string {
